@@ -1,0 +1,45 @@
+// Who you are, what you have found, and the settings.
+(function (GL) {
+  const { h, icon, S } = GL;
+  // Constellations: things worth doing at least once
+  const B = GL.BADGES = {
+    first: ['First light', 'Light your first room.', () => GL.lit().length >= 1], ten: ['A lit corridor', 'Light 10 rooms.', () => GL.lit().length >= 10], fifty: ['A lit floor', 'Light 50 rooms.', () => GL.lit().length >= 50], half: ['Half the palace', 'Light 159 rooms.', () => GL.lit().length >= 159], all: ['No dark windows', 'Light all 318 rooms.', () => GL.lit().length >= 318],
+    six: ['Full spectrum', 'Light a room in all six wings.', () => GL.wingIds.every(w => GL.lit(w).length)], bridge: ['Bridge builder', 'Find 10 bridges between subjects.', () => Object.keys(S.stat.bridges).length >= 10], span: ['Everything is one thing', 'Find 60 bridges.', () => Object.keys(S.stat.bridges).length >= 60],
+    run10: ['In the zone', 'Get 10 sparks right in a row.', () => S.stat.best >= 10], run30: ['Untouchable', 'Get 30 sparks right in a row.', () => S.stat.best >= 30], dusk: ['Made it to dawn', 'Win a night at Dusk.', () => (S.run.won || {}).dusk], mid: ['Night person', 'Win a night at Midnight.', () => (S.run.won || {}).midnight], ecl: ['Corona', 'Win a night at Eclipse.', () => (S.run.won || {}).eclipse], hor: ['Hawking radiation', 'Win a night at the Event Horizon.', () => (S.run.won || {}).horizon],
+    big: ['Exponential', 'Score 50,000 in one lighting.', () => (S.run.top || 0) >= 50000], seal: ['Sealed', 'Pass a floor test.', () => Object.keys(S.seals).length >= 1], seals: ['Keeper of floors', 'Pass 10 floor tests.', () => Object.keys(S.seals).length >= 10], blitz: ['Quick hands', 'Reach 25 in Blitz.', () => S.blitz.best >= 25], trial: ['Under exam conditions', 'Score 5 out of 7 or better on a past question.', () => Object.values(S.trials).some(t => t.m >= 7 && t.got >= 5)], cham: ['Open sesame', 'Solve a chamber level.', () => Object.values(S.chambers).some(c => Object.keys(c).length)], master: ['Master of the chamber', 'Three stars on every level of one chamber.', () => (GL.chambers || []).some(c => c.levels.every((l, i) => ((S.chambers[c.id] || {})[i] || 0) >= 3))],
+    thou: ['A thousand sparks', 'Answer 1,000 sparks.', () => S.stat.right + S.stat.wrong >= 1000],
+  };
+  let quiet = true;
+  GL.checkBadges = () => { for (const k in B) if (!S.badges[k] && B[k][2]()) { S.badges[k] = Date.now(); if (!quiet) { GL.toast(`**${B[k][0]}.** ${B[k][1]}`, { icon: 'star', ms: 3800 }); GL.snd('light'); } GL.save(); } quiet = false; };
+  GL.on('graded', () => GL.checkBadges()); GL.on('night', () => GL.checkBadges()); GL.on('ready', () => GL.checkBadges());
+
+  GL.screen('you', host => {
+    const c = GL.CALL[S.calling], hue = GL.wings[c.wing].hue, rk = GL.rank(), days = Object.keys(S.log).length, tot = S.stat.right + S.stat.wrong;
+    const have = Object.keys(S.lenses).length, got = Object.keys(S.badges).length;
+    const card = h('div.scholar', { style: { '--hue': hue } }, h('div.pf', { html: GL.avatar(S.calling) }), h('div', null, h('small', null, c.name), h('h2', null, rk.name), h('p', null, c.creed), h('div.spec', null, GL.palace.order.slice().reverse().map(w => h('div', { style: { '--hue': GL.wings[w].hue } }, h('span', null, GL.wings[w].short), h('i', null, h('u', { style: { transform: `scaleX(${Math.max(0.01, GL.ray(w))})` } })), h('span', null, `${Math.round(100 * GL.ray(w))}%`)))), h('p.nx', null, rk.next ? `Next: ${rk.next}. Rank follows what you still remember, not hours played.` : 'You are the spirit of the place.')));
+    const st = [[GL.lit().length, 'windows lit'], [tot, 'sparks answered'], [tot ? `${Math.round((100 * S.stat.right) / tot)}%` : '0%', 'solved'], [S.stat.best, 'best streak'], [Object.keys(S.stat.bridges).length, `of ${GL.bridges.length} bridges`], [S.run.wins, 'nights survived'], [GL.fmt(S.run.top || 0), 'best lighting'], [days, days === 1 ? 'day here' : 'days here']];
+    GL.music.mood('home', 0);
+    host.append(h('div.setup', null, GL.bar('You', h('button.iconbtn', { 'aria-label': 'Settings', onclick: () => GL.settings() }, icon('gear'))), card, h('div.tallys', null, st.map(([a, b]) => h('div', null, h('b', null, String(a)), h('span', null, b)))),
+      h('h3', null, `Constellations: ${got} of ${Object.keys(B).length}`), h('div.badges', null, Object.keys(B).map(k => h(`div.bdg${S.badges[k] ? '.on' : ''}`, null, h('span', { html: stars(k) }), h('b', null, B[k][0]), h('small', null, B[k][1])))),
+      h('h3', null, `Lens cabinet: ${have} of ${Object.keys(GL.LENS).length} used`), h('div.cab', null, Object.keys(GL.LENS).map(id => { const e = GL.lensEl({ id }, { onclick: () => GL.modal({ title: GL.LENS[id].name, body: `${GL.LENS[id].say}\n\n*${GL.LENS[id].idea}*` }) }); if (!S.lenses[id]) e.classList.add('off'); return e; })),
+      h('h3', null, 'Change your calling'), h('div.names', { style: { 'justify-content': 'flex-start' } }, Object.keys(GL.CALL).map(id => h(`button.chip${id === S.calling ? '.on' : ''}`, { style: { '--hue': GL.wings[GL.CALL[id].wing].hue }, onclick: () => { S.calling = id; GL.save(); GL.snd('place'); GL.go('you', {}, { replace: true, cut: true }); } }, GL.CALL[id].name)))));
+  });
+  const stars = k => { const r = GL.rng(`stars ${k}`), n = r.int(4, 7), p = Array.from({ length: n }, (_, i) => [8 + (54 * i) / (n - 1), 8 + r.int(0, 28)]); return `<svg viewBox="0 0 70 44" aria-hidden="true"><path d="M${p.map(q => q.map(x => x.toFixed(1)).join(' ')).join('L')}"/>${p.map(([x, y], i) => `<circle cx="${x.toFixed(1)}" cy="${y}" r="${i % 3 ? 2 : 3.2}"/>`).join('')}</svg>`; };
+
+  // ---- settings -----------------------------------------------------------------------------
+  GL.settings = () => {
+    const s = S.set, slide = (k, label) => h('label.setrow', null, h('span', null, label), h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: s[k], oninput: e => { s[k] = +e.target.value; GL.volume(); GL.save(); if (k === 'sound') GL.snd('place'); } }));
+    const pickRow = (label, k, opts, after) => { const box = h('div.seg'); const draw = () => { for (const b of box.children) b.classList.toggle('on', String(s[k]) === b.dataset.v); }; box.append(...opts.map(([v, t]) => h('button', { data: { v }, onclick: () => { s[k] = v; GL.save(); GL.snd('place'); draw(); after && after(); } }, t))); draw(); return h('div.setrow', null, h('span', null, label), box); };
+    const wings = h('div.names', { style: { 'justify-content': 'flex-start' } }), drawW = () => wings.replaceChildren(...GL.wingIds.map(w => h(`button.chip${GL.myWings().includes(w) ? '.on' : ''}`, { style: { '--hue': GL.wings[w].hue }, onclick: () => { const m = new Set(GL.myWings()); if (m.has(w) && m.size > 1) m.delete(w); else m.add(w); s.wings = m.size === 6 ? null : [...m]; GL.save(); GL.snd('place'); drawW(); } }, GL.wings[w].short)));
+    drawW();
+    const m = GL.modal({ title: 'Settings', body: h('div.set', null, slide('sound', 'Sounds'), slide('music', 'Music'), pickRow('Timers', 'timers', [[1, 'Normal'], [1.7, 'Relaxed'], [0, 'Off']]), pickRow('Motion', 'calm', [[false, 'Full'], [true, 'Calm']], () => document.body.classList.toggle('calm', s.calm)),
+      h('p', null, 'Subjects to draw from'), wings, h('p.tip', null, GL.online ? 'Your progress is saved to your private space and follows you to your phone.' : 'Your progress is saved in this browser.'),
+      h('div.names', { style: { 'justify-content': 'flex-start' } }, document.documentElement.requestFullscreen ? GL.btn('Full screen', () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => GL.toast('Full screen is not available here.'))), 'quiet small') : '', GL.btn('Move my save', () => { m.close(); move(); }, 'quiet small'), h('claude-share', { hidden: '' }, GL.btn('Share the game', () => {}, 'quiet small')), GL.btn('Start over', () => { m.close(); wipe(); }, 'quiet small'))) });
+  };
+  function move() {
+    const t = h('textarea.savebox', { rows: 5, spellcheck: 'false' }); t.value = GL.exportSave();
+    const m = GL.modal({ title: 'Move your save', body: h('div.body', null, h('p', null, 'Copy this code to carry your progress to another copy of the game. Or paste a code here and load it: both memories are merged, nothing is lost.'), t), actions: [{ label: 'Load this code', value: 'load' }, { label: 'Copy', value: 'copy' }, { label: 'Close', cls: 'quiet' }] });
+    m.done.then(v => { if (v === 'copy') navigator.clipboard.writeText(t.value).then(() => GL.toast('Copied.'), () => GL.toast('Select the code and copy it by hand.')); if (v === 'load') { try { GL.importSave(t.value); GL.toast('Loaded and merged.'); GL.home(); } catch { GL.toast('That is not a save code.'); } } });
+  }
+  async function wipe() { if (await GL.modal({ title: 'Put out every lamp?', body: 'This erases everything you have lit, found and won. It cannot be undone.', actions: [{ label: 'Keep my palace' }, { label: 'Erase it all', value: 'yes', cls: 'quiet' }] }).done === 'yes') { GL.wipeSave(); GL.go('oath', {}, { replace: true }); } }
+})(globalThis.GL);

@@ -1,0 +1,11 @@
+{
+  "name": "genius-loci",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A memory palace game for a whole engineering semester",
+  "scripts": {
+    "check": "node tools/check.mjs all",
+    "test": "node tools/check.mjs all && node test/sql.test.mjs && node test/answers.test.mjs && node test/fit.test.mjs && node test/sparks.test.mjs && node test/chambers.test.mjs && node test/screens.test.mjs && node test/hands.test.mjs && node test/night.test.mjs && node test/online.test.mjs"
+  },
+  "engines": { "node": ">=22" }
+}
