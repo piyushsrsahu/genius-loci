@@ -7,10 +7,20 @@ import path from 'node:path';
 const BIN = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 export const root = path.join(import.meta.dirname, '..');
 
+// However a test ends (an error, Ctrl-C, a time limit), its hidden browsers end with it.
+const running = new Map(), nap = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const clear = dir => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* still being written */ } return !fs.existsSync(dir); };
+process.on('exit', () => {
+  for (const proc of running.keys()) proc.kill('SIGKILL');
+  for (const dir of running.values()) for (let i = 0, gone = 0; i < 25 && gone < 3; i++) { gone = clear(dir) ? gone + 1 : 0; nap(100); } // Chrome may write a last file after the first try
+});
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(1));
+
 export async function open({ w = 1280, h = 800, dpr = 1, touch = false, url, gl = true, seed } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gl-chrome-'));
   const proc = spawn(BIN, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--mute-audio', '--autoplay-policy=no-user-gesture-required',
     '--allow-file-access-from-files', gl ? '--use-angle=metal' : '--disable-gpu', '--hide-scrollbars', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  running.set(proc, dir);
   const ws = await new Promise((res, rej) => {
     let s = '';
     proc.stderr.on('data', d => { s += d; const m = /ws:\/\/[^\s]+/.exec(s); if (m) res(m[0]); });
@@ -29,6 +39,7 @@ export async function open({ w = 1280, h = 800, dpr = 1, touch = false, url, gl 
     else if (d.method === 'Runtime.consoleAPICalled' && /error|warning/.test(d.params.type)) logs.push(d.params.type + ' ' + d.params.args.map(a => a.value ?? a.description).join(' '));
     else if (d.method === 'Log.entryAdded' && d.params.entry.level === 'error' && !/ERR_FILE_NOT_FOUND/.test(d.params.entry.text)) logs.push('log ' + d.params.entry.text + ' ' + (d.params.entry.url || ''));
   };
+  sock.onclose = () => { for (const p of wait.values()) p.rej(new Error('Chrome closed before it answered')); wait.clear(); };
   const send = (method, params = {}) => new Promise((res, rej) => { wait.set(++id, { res, rej }); sock.send(JSON.stringify({ id, method, params })); });
   await send('Page.enable'); await send('Runtime.enable'); await send('Log.enable'); await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   const size = (w, h, dpr = 1, touch = false) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: dpr, mobile: touch }).then(() => send('Emulation.setTouchEmulationEnabled', { enabled: touch }));
@@ -46,7 +57,7 @@ export async function open({ w = 1280, h = 800, dpr = 1, touch = false, url, gl 
     async key(key) { const code = { Enter: 13, Escape: 27, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, ' ': 32 }[key] || key.toUpperCase().charCodeAt(0); const o = { key, windowsVirtualKeyCode: code, ...(key.length === 1 || key === 'Enter' ? { text: key === 'Enter' ? '\r' : key } : {}) }; await send('Input.dispatchKeyEvent', { type: 'keyDown', ...o }); await send('Input.dispatchKeyEvent', { type: 'keyUp', ...o }); },
     sleep: ms => new Promise(r => setTimeout(r, ms)),
     async go(u) { await send('Page.navigate', { url: u }); await page.sleep(300); for (let i = 0; i < (u.startsWith("about:") ? 1 : 100); i++) { if (await page.eval('document.readyState==="complete"&&!!globalThis.GL').catch(() => false)) break; await page.sleep(100); } },
-    async close() { try { await send('Browser.close'); } catch { /* already gone */ } proc.kill(); await page.sleep(200); for (let i = 0; i < 8; i++) { try { fs.rmSync(dir, { recursive: true, force: true }); break; } catch { await page.sleep(150); } } },
+    async close() { try { await send('Browser.close'); } catch { /* already gone */ } proc.kill(); for (let i = 0, gone = 0; i < 25 && gone < 3; i++) { await page.sleep(100); gone = clear(dir) ? gone + 1 : 0; } running.delete(proc); },
   };
   page.home = 'file://' + root.split('/').map(encodeURIComponent).join('/') + '/index.html';
   await page.go(url || page.home);
