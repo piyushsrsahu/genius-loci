@@ -112,14 +112,16 @@
     const list = focusables(), cur = document.activeElement, turn = /Up|Down/.test(dir), read = () => turn && roll((dir === 'ArrowUp' ? -0.4 : 0.4) * innerHeight, true);
     if (!list.length) return read();
     if (!list.includes(cur)) return GL.focus(list.find(e => 'first' in e.dataset) || nearest(list));
-    const a = mid(cur);
+    const a = cur.getBoundingClientRect(), flat = cur instanceof HTMLElement;
     let best, bs = 1e9;
     for (const e of list) {
       if (e === cur) continue;
-      const b = mid(e), dx = b.x - a.x, dy = b.y - a.y;
-      const along = { ArrowLeft: -dx, ArrowRight: dx, ArrowUp: -dy, ArrowDown: dy }[dir];
+      const b = e.getBoundingClientRect(), dx = (b.left + b.right - a.left - a.right) / 2, dy = (b.top + b.bottom - a.top - a.bottom) / 2;
+      const [along, gap] = { ArrowLeft: [-dx, a.left - b.right], ArrowRight: [dx, b.left - a.right], ArrowUp: [-dy, a.top - b.bottom], ArrowDown: [dy, b.top - a.bottom] }[dir];
       if (along < 4) continue;
-      const s = (dx * dx + dy * dy) / along; // the first one touched by a circle growing that way
+      const lined = flat && e instanceof HTMLElement && (turn ? Math.min(a.right, b.right) - Math.max(a.left, b.left) > Math.min(a.width, b.width) / 2 : Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > Math.min(a.height, b.height) / 2);
+      // buttons in the same row or column: the gap counts. Anything else, such as a drawn graph: the first one touched by a circle growing that way
+      const s = lined ? Math.max(0, gap) + (Math.abs(dx) + Math.abs(dy)) / 10 : (dx * dx + dy * dy) / along;
       if (s < bs) { bs = s; best = e; }
     }
     const y = best && mid(best).y;

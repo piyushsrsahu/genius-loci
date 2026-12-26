@@ -12,6 +12,17 @@ const REACH = `
     const name = e => '<' + e.tagName + ' ' + (e.getAttribute('class') || '') + '> ' + (e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 30);
     const list = GL.focusables(), lost = [...layer.querySelectorAll('*')].filter(e => e.tapped && !e.matches('.screen') && !e.disabled && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' && !list.includes(e)).map(e => 'cannot be focused: ' + name(e));
     if (still || !list.length) return lost;
+    // in a row of buttons, left and right go to the one beside; up and down never jump over a line
+    const box = e => e.getBoundingClientRect(), row = (e, f) => { const a = box(e), b = box(f); return Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > Math.min(a.height, b.height) / 2; };
+    const html = list.filter(e => e instanceof HTMLElement && box(e).top >= 0 && box(e).bottom <= innerHeight);
+    const col = (e, f) => { const a = box(e), b = box(f); return Math.min(a.right, b.right) - Math.max(a.left, b.left) > Math.min(a.width, b.width) / 2; };
+    for (const e of html) {
+      const below = html.filter(f => f !== e && col(e, f) && box(f).top >= box(e).bottom - 1).sort((f, g) => box(f).top - box(g).top)[0];
+      if (below) { GL.focus(e); GL.press('ArrowDown'); const n = document.activeElement; if (n !== e && box(n).top > box(below).bottom - 4) lost.push('ArrowDown from ' + name(e) + ' jumps over ' + name(below) + ' to ' + name(n)); }
+      const next = html.filter(f => f !== e && f.parentElement === e.parentElement && row(e, f) && box(f).left >= box(e).right - 1).sort((f, g) => box(f).left - box(g).left)[0];
+      if (!next || box(next).left - box(e).right > 60) continue;
+      for (const [from, k, to] of [[e, 'ArrowRight', next], [next, 'ArrowLeft', e]]) { GL.focus(from); GL.press(k); if (document.activeElement !== to) lost.push(k + ' from ' + name(from) + ' misses ' + name(to) + ' and goes to ' + name(document.activeElement)); }
+    }
     const tops = () => [layer, ...layer.querySelectorAll('.screen,.sheet,.stagebox')].map(e => e.scrollTop).join() + (document.activeElement.matches('svg') ? document.activeElement.lastChild.getAttribute('d') : ''), go = k => { const a = document.activeElement; for (let i = 0; i < 40; i++) { const y = tops(); GL.press(k); if (document.activeElement !== a || tops() === y) break; } };
     if (!list.includes(document.activeElement)) GL.press('ArrowDown');
     const seen = new Set([document.activeElement]), todo = [document.activeElement];
@@ -34,7 +45,7 @@ const PARTS = {
     let list; const work = async () => {
       const p = await start(); await p.eval(`GL.go('testing', {}, { cut: true }); return 1`);
       list = list || await p.eval('Object.values(GL.gens).flatMap(g => (g.v || [1, 2, 3]).map(v => [g.id, v]))'); const n = list.length;
-      for (let g; (g = list.shift());) for (const m of await p.eval(`const [id, v] = ${JSON.stringify(g)}, g = GL.gens[id], room = g.rooms[0], inst = g.gen(GL.rng('hands' + id + v), v, room); GL.playSpark(GL.testBox, { room, key: 'x', v, g, inst }, { auto: false });
+      for (let g; (g = list.shift());) for (const m of await p.eval(`const [id, v] = ${JSON.stringify(g)}, g = GL.gens[id], room = g.rooms[0], inst = g.gen(GL.rng('hands${process.env.SEED || ''}' + id + v), v, room); GL.playSpark(GL.testBox, { room, key: 'x', v, g, inst }, { auto: false });
         const at = document.activeElement, first = GL.testBox.contains(at) ? [] : ['nothing is focused at the start']; return [...first, ...reach(inst.k === 'judge')]`).catch(e => ['THREW ' + e.message.split('\n')[0]])) say(`${g[0]} ${g[1]}`, m);
       await done(p, 'puzzles'); return n;
     };
@@ -42,7 +53,7 @@ const PARTS = {
   },
   async written() {
     const p = await start(); await p.eval(`GL.go('testing', {}, { cut: true }); return 1`);
-    for (const m of await p.eval(`const out = [], n = {}; for (const id of GL.roomIds) for (const s of GL.rooms[id].s) { if ((n[s.t] = (n[s.t] || 0) + 1) > 12) continue; GL.playSpark(GL.testBox, { room: id, key: 'x', v: s.v, s }, { auto: false }); if (!GL.testBox.contains(document.activeElement)) out.push([s.t, 'nothing is focused at the start']); for (const m of reach(s.t === 'judge')) out.push([s.t, m]); } return out`)) say(...m);
+    for (const m of await p.eval(`const out = [], n = {}; for (const id of GL.roomIds) for (const s of GL.rooms[id].s) { if ((n[s.t] = (n[s.t] || 0) + 1) > 60) continue; GL.playSpark(GL.testBox, { room: id, key: 'x', v: s.v, s }, { auto: false }); if (!GL.testBox.contains(document.activeElement)) out.push([s.t, 'nothing is focused at the start']); for (const m of reach(s.t === 'judge')) out.push([s.t, m]); } return out`)) say(...m);
     // after a miss, both buttons work: go on, and why was I wrong
     for (const m of await p.eval(`const out = [], id = GL.roomIds[0], s = GL.rooms[id].s.find(s => s.t === 'pick'); let asked = 0, r = null; GL.playSpark(GL.testBox, { room: id, key: 'x', v: 1, s }, { auto: false, tools: () => GL.h('button.btn', { onclick: () => asked++ }, 'Why') }).then(x => (r = x)); GL.nowSpark.flub(); await GL.wait(300);
       if (document.activeElement !== GL.$('.foot .btn.main')) out.push('Continue is not focused'); GL.press('ArrowRight'); const b = document.activeElement; if (b.textContent !== 'Why') out.push('no way to the second button'); if (GL.press('Enter')) out.push('Enter on the second button goes on instead'); GL.press('ArrowLeft'); GL.press('Enter'); await GL.wait(100); if (!r) out.push('Enter does not go on'); return out`)) say('answered', m);
